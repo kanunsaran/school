@@ -49,6 +49,10 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-227111588323-0a9ruof7fu0at9rbep25orkm31hh8m13.apps.googleusercontent.com}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      # ตรวจงานด้วย AI บนเครื่องเอง — ตั้ง OLLAMA_MODEL ใน .env โฟลเดอร์หลัก (ว่าง = ปิดปุ่มตรวจด้วย AI)
+      # ค่าเริ่มต้นเรียก service ollama ด้านล่าง • ใช้ Ollama เครื่องอื่นได้ด้วย OLLAMA_URL
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -67,6 +71,21 @@ services:
       - "${WEB_PORT:-5173}:80"
     depends_on:
       - backend
+
+  # AI ตรวจงานบนเครื่องเอง (Ollama) — เปิดเฉพาะเมื่อตั้ง COMPOSE_PROFILES=ai (คั่นด้วยจุลภาคได้ เช่น https,ai)
+  # ต้องมีแรมว่างอย่างน้อย ~6 GB สำหรับ qwen2.5:7b • ดาวน์โหลดโมเดลให้เองตอนเริ่มครั้งแรก (~4.7 GB เก็บใน volume)
+  # ไม่เปิดพอร์ตออกนอกเครื่อง — backend เรียกผ่านเครือข่ายภายใน Docker เท่านั้น
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ai"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OLLAMA_KEEP_ALIVE: 30m
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama serve & sleep 5 && ollama pull \"$$OLLAMA_MODEL\"; wait"]
+    volumes:
+      - ollama_data:/root/.ollama
 
   # HTTPS (Let's Encrypt อัตโนมัติ) — เปิดเฉพาะบน server: ตั้ง COMPOSE_PROFILES=https และ DOMAIN ใน .env
   caddy:
@@ -87,5 +106,6 @@ services:
 
 volumes:
   db_data:
+  ollama_data:
   caddy_data:
   caddy_config:

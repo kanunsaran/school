@@ -28,7 +28,7 @@ backend Express  app.js → routes/xxx.routes.js → db.js (mysql2)     projectr
 | Frontend | React 19 + Vite + Tailwind CSS, react-router, axios, SweetAlert2, react-icons | `Rm/` |
 | Backend | Node.js + Express 5, mysql2, JWT (jsonwebtoken), bcryptjs, multer (อัปโหลดไฟล์) | `projectrmb/` |
 | ฐานข้อมูล | MariaDB 10.4 (เหมือน XAMPP) ชื่อ `project_rm` | `db/init/project_rm.sql` |
-| AI ตรวจงาน | Cloudflare Workers AI (Llama 3.3 70B) หรือ Claude (เลือกด้วย `.env`) + ตัวตรวจตามเกณฑ์ (ไม่ใช้ AI) | `projectrmb/routes/ai_review.routes.js` |
+| AI ตรวจงาน | Qwen2.5 7B รันบนเครื่องเองด้วย Ollama (ไม่เรียก AI ภายนอก, ตั้ง `OLLAMA_MODEL`) + ตัวตรวจตามเกณฑ์ (ไม่ใช้ AI) | `projectrmb/routes/ai_review.routes.js` |
 | ขึ้นเว็บ | Docker Compose (db + backend + frontend/nginx) • push `main` → GitHub Actions deploy อัตโนมัติ | `docker-compose.yml`, `.github/workflows/deploy.yml` |
 
 ### การเข้าสู่ระบบ (คำถามยอดฮิต)
@@ -154,7 +154,7 @@ backend Express  app.js → routes/xxx.routes.js → db.js (mysql2)     projectr
 | `app.js` | จุดเริ่มเซิร์ฟเวอร์ Express: ตั้ง CORS, อ่าน JSON, เปิดโฟลเดอร์ `/uploads`, **ผูกทุก route** (`app.use('/xxx', router)`), พอร์ต 3000 |
 | `db.js` | เชื่อมฐานข้อมูลด้วย `mysql2` (connection pool) ค่าจาก `.env` |
 | `middlewares/auth.js` | `authRequired` (ตรวจ JWT + มีในตาราง tokens) และ `requireRole(role)` |
-| `.env` / `.env.example` | ค่าลับ: DB, JWT_SECRET, SMTP, Google, **CLOUDFLARE_ACCOUNT_ID / CLOUDFLARE_API_TOKEN**, ANTHROPIC_API_KEY (`.env` ไม่ขึ้น GitHub) |
+| `.env` / `.env.example` | ค่าลับ: DB, JWT_SECRET, SMTP, Google, **OLLAMA_MODEL** (AI ตรวจงานบนเครื่องเอง) (`.env` ไม่ขึ้น GitHub) |
 | `Dockerfile`, `docker-compose.yml` | สร้าง image backend (node:20-alpine) |
 | `uploads/` | ไฟล์ที่ผู้ใช้อัปโหลด (multer บันทึกที่นี่ เก็บ path ในฐานข้อมูล) |
 
@@ -172,7 +172,7 @@ backend Express  app.js → routes/xxx.routes.js → db.js (mysql2)     projectr
 | `/submission-groups` | `submission_groups.routes.js` | กลุ่มส่งงาน (งานกลุ่ม) | WorkDetail |
 | `/content` | `content.routes.js` | บทความ/สื่อการเรียนรู้ + ไฟล์ • `content` | ContentCreate/Detail |
 | `/chapter` | `chapter.routes.js` | บทเรียน (หมวดของงาน) | WorkCreate |
-| `/ai-review` | `ai_review.routes.js` | **ผู้ช่วยตรวจงาน**: เกณฑ์ (`ai_review_criteria`), ตรวจตามเกณฑ์ (`?mode=rules`), ตรวจด้วย AI (`?mode=ai` → Cloudflare/Claude), เก็บผล (`ai_reviews`) • ครูเท่านั้น | WorkDetail, QuestionDetail |
+| `/ai-review` | `ai_review.routes.js` | **ผู้ช่วยตรวจงาน**: เกณฑ์ (`ai_review_criteria`), ตรวจตามเกณฑ์ (`?mode=rules`), ตรวจด้วย AI (`?mode=ai` → Ollama บนเครื่อง), ตรวจทั้งงาน (`/batch/:assId`), เก็บผล (`ai_reviews`) • ครูเท่านั้น | WorkDetail, QuestionDetail |
 | `/attendance` | `attendance.routes.js` | เช็กชื่อ: รายชื่อ+สถานะรายวัน, เปลี่ยนสถานะ (ครูเท่านั้น), ประวัติ • `attendance`, `attendance_log` | Attendance |
 | `/attendance-session` | `attendanceSession.routes.js` | เปิด/ปิดรอบเช็กชื่อ + **นักเรียนเช็กชื่อด้วยรหัส (เซิร์ฟเวอร์ตรวจรหัส ไม่ส่งรหัสให้นักเรียน)** | ข่าวสารห้องเรียน, /checkin |
 | `/news` + `/comments` + `/likes` | `news.routes.js` ฯลฯ | ประกาศในห้องเรียน + คอมเมนต์ + ไลก์ | แท็บข่าวสาร |
@@ -218,7 +218,7 @@ backend Express  app.js → routes/xxx.routes.js → db.js (mysql2)     projectr
 - **คิดคะแนน RIASEC ยังไง** → 60 ข้อ ด้านละ 10 ข้อ ตอบ 1–5 รวมได้ด้านละ 10–50 เอา 3 ด้านสูงสุดเป็นรหัส (คะแนนเท่ากันเรียงตามหกเหลี่ยม R-I-A-S-E-C) — `utils/riasecScoring.js`
 - **ความสอดคล้องกับเป้าหมาย** → ไม่ใช่เปอร์เซ็นต์ ใช้ 3 เงื่อนไข: สาขาอยู่ในรายการแนะนำของรหัสไหม / ด้านหลักของสาขาอยู่ในอันดับ 1–3 ไหม / คุณลักษณะสาขาเชื่อมกับความสนใจไหม → สูง/ปานกลาง/ต่ำ
 - **เช็กชื่อ QR ปลอดภัยยังไง** → รหัสอยู่ที่เซิร์ฟเวอร์ นักเรียนส่งรหัสไปตรวจ (`/attendance-session/checkin`) หน้าเว็บนักเรียนไม่ได้รับรหัส และเปลี่ยนสถานะได้เฉพาะครู
-- **ผู้ช่วยตรวจงาน** → 2 แบบ: ตรวจตามเกณฑ์ (เทียบคำสำคัญ ฟรี ในเซิร์ฟเวอร์) และ AI (Cloudflare Workers AI โควตาฟรีวันละ ~40 งาน ไม่เอาข้อมูลไปฝึกโมเดล) • ปิดชื่อ/รหัสนักเรียนก่อนส่ง AI • กันคำสั่งแอบแฝงในงาน • **ครูเป็นคนบันทึกคะแนนเองเสมอ**
+- **ผู้ช่วยตรวจงาน** → 2 แบบ: ตรวจตามเกณฑ์ (เทียบคำสำคัญ ฟรี ในเซิร์ฟเวอร์) และ AI บนเครื่องเอง (Ollama + Qwen2.5 7B, งานไม่ออกนอกระบบ) สำหรับงานเขียนแนะแนว: ดูแค่ตอบครบไหม (ตอบครบ = เต็ม) + แจ้งเตือนเนื้อหาน่าเป็นห่วง • ตรวจทั้งงานทุกห้องได้ในคลิกเดียว • ปิดชื่อ/รหัสนักเรียนก่อนส่ง AI • กันคำสั่งแอบแฝงในงาน • **ครูเป็นคนบันทึกคะแนนเองเสมอ**
 - **ทำไมไม่ใช้ Gemini ฟรี** → เงื่อนไข Gemini API ห้ามใช้กับเว็บที่ผู้ใช้อายุต่ำกว่า 18 และแบบฟรีเอาข้อมูลไปฝึก AI
 - **อัปโหลดไฟล์** → `multer` บันทึกไฟล์ลง `uploads/` แล้วเก็บ path ในตาราง `*_files`
 - **รหัสผ่าน** → เข้ารหัสด้วย bcrypt, ล็อกอินได้ JWT, ตรวจสิทธิ์ด้วย middleware

@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
-import { FaClipboardCheck, FaChevronDown, FaChevronUp, FaCheckCircle, FaExclamationTriangle, FaQuestionCircle } from "react-icons/fa";
+import { FaClipboardCheck, FaChevronDown, FaChevronUp, FaCheckCircle, FaExclamationTriangle, FaQuestionCircle, FaHeart } from "react-icons/fa";
 import CriteriaEditor from "./CriteriaEditor.jsx";
 import { emptyRow, parseCriteriaText, serializeCriteria } from "../utils/criteriaFormat.js";
 import {
   getAiReviewStatus, getAiReviewCriteria, saveAiReviewCriteria, getAiReview, runAiReview,
 } from "../callapi/callapi_user.jsx";
 
-// ผลตรวจเบื้องต้นในหน้าครูตรวจงาน — "ตรวจตามเกณฑ์" ใช้ได้เสมอ (ในเซิร์ฟเวอร์ ไม่ใช้ AI), "ตรวจด้วย AI" ขึ้นเมื่อตั้ง ANTHROPIC_API_KEY
+// ผลตรวจเบื้องต้นในหน้าครูตรวจงาน — "ตรวจตามเกณฑ์" ใช้ได้เสมอ (ในเซิร์ฟเวอร์ ไม่ใช้ AI), "ตรวจด้วย AI" ขึ้นเมื่อเซิร์ฟเวอร์ตั้งค่า AI ไว้
+// AI ตรวจงานเขียนวิชาแนะแนว: ตอบครบไหม (ใจดี ตอบครบ = เต็ม) + แจ้งเตือนคำตอบที่น่าเป็นห่วง (ขอบเขตมาจาก /ai-review/status)
 // ผลทุกแบบเป็นข้อมูลประกอบเท่านั้น
 // ปุ่มใช้คะแนน/ข้อเสนอแนะแค่เติมลงฟอร์มของครู ไม่บันทึกคะแนนจริงจนกว่าครูกดบันทึกเอง
 const STATUS = {
@@ -29,7 +30,10 @@ const normalize = (r) => ({
   redacted_count: r.redacted_count || 0,
   method: r.method || "ai",
   criteria: r.criteria || [],
+  concern: r.concern?.flag ? r.concern : null,
+  answered: r.answered || null,
 });
+const ANSWERED_LABEL = { complete: "ตอบครบทุกข้อ", partial: "ตอบเกือบครบ", minimal: "ตอบน้อย", none: "ไม่ได้ตอบ/ไม่เกี่ยวกับโจทย์" };
 const CRITERION = {
   met: { label: "ครบ", cls: "text-emerald-700 bg-emerald-50" },
   partial: { label: "บางส่วน", cls: "text-amber-700 bg-amber-50" },
@@ -55,7 +59,9 @@ function List({ title, items, dot }) {
 
 export default function AiReviewPanel({ assId, sendId, maxScore, onUseComment, onUseScore }) {
   const [enabled, setEnabled] = useState(false); // มี AI ให้ใช้ไหม (ตรวจตามเกณฑ์ใช้ได้เสมอ)
-  const [provider, setProvider] = useState(null); // "cloudflare" | "claude" 
+  const [provider, setProvider] = useState(null); // "local" | "cloudflare" | "claude"
+  const [scope, setScope] = useState(null); // ขอบเขตงานที่ AI ตรวจ
+  const [scopeOpen, setScopeOpen] = useState(false);
   const [rows, setRows] = useState([emptyRow()]);
   const [savedCriteria, setSavedCriteria] = useState("");
   const [criteriaOpen, setCriteriaOpen] = useState(false);
@@ -65,7 +71,7 @@ export default function AiReviewPanel({ assId, sendId, maxScore, onUseComment, o
 
   useEffect(() => {
     getAiReviewStatus()
-      .then((s) => { setEnabled(!!s?.enabled); setProvider(s?.provider || null); })
+      .then((s) => { setEnabled(!!s?.enabled); setProvider(s?.provider || null); setScope(s?.scope || null); })
       .catch(() => setEnabled(false));
   }, []);
 
@@ -145,9 +151,28 @@ export default function AiReviewPanel({ assId, sendId, maxScore, onUseComment, o
       </div>
       <div className="mt-1.5 text-[12.5px] text-gray-400 leading-relaxed">
         ระบบเทียบงานกับคำสำคัญในเกณฑ์ของครู (ตรวจในเซิร์ฟเวอร์ ไม่ส่งข้อมูลออกนอกระบบ) • ผลเป็นการตรวจเบื้องต้น ครูเป็นผู้ตัดสินและบันทึกคะแนนเอง
+        {enabled && provider === "local" && " • ปุ่มตรวจด้วย AI ใช้โมเดลที่รันบนเครื่องของโรงเรียนเอง (Ollama) งานนักเรียนไม่ถูกส่งออกไปภายนอก (ตรวจเฉพาะข้อความ ไม่ตรวจรูป)"}
         {enabled && provider === "cloudflare" && " • ปุ่มตรวจด้วย AI ส่งเฉพาะโจทย์ เกณฑ์ และข้อความในงาน (ปิดชื่อ/รหัสแล้ว ไม่ส่งรูป) ไปให้ Cloudflare Workers AI ซึ่งไม่นำข้อมูลไปฝึกโมเดล • Built with Llama"}
         {enabled && provider === "claude" && " • ปุ่มตรวจด้วย AI ส่งเฉพาะโจทย์ เกณฑ์ และงานไปให้ Claude โดยปิดชื่อ/รหัสในข้อความก่อน (PDF และรูปส่งตามต้นฉบับ)"}
       </div>
+
+      {enabled && scope && (
+        <div className="mt-2">
+          <button type="button" onClick={() => setScopeOpen((v) => !v)} className="text-[13px] text-gray-500 hover:text-pink-600 bg-transparent !p-0 flex items-center gap-1.5">
+            {scopeOpen ? <FaChevronUp className="text-[10px]" /> : <FaChevronDown className="text-[10px]" />}
+            ขอบเขตของการตรวจด้วย AI (งานเขียนวิชาแนะแนว)
+          </button>
+          {scopeOpen && (
+            <div className="mt-1.5 rounded-lg bg-gray-50 border border-gray-100 px-3 py-2 text-[12.5px] text-gray-600 leading-relaxed">
+              <div><b className="text-gray-700">ตรวจ:</b> {scope.covers.join(" • ")}</div>
+              <div><b className="text-gray-700">ไฟล์ที่อ่านได้:</b> {scope.formats}</div>
+              <div><b className="text-gray-700">ไม่ตรวจ:</b> {scope.excludes}</div>
+              <div><b className="text-gray-700">AI ดู:</b> {scope.checks}</div>
+              <div><b className="text-gray-700">คะแนน (ใจดี):</b> ตอบครบได้เต็ม • ตอบเกือบครบ 80% • ตอบน้อย 50% • ไม่ได้ตอบหรือน่าเป็นห่วง ไม่เสนอคะแนน</div>
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="mt-3">
         <button type="button" onClick={() => setCriteriaOpen((v) => !v)} className="text-[13.5px] text-gray-600 hover:text-pink-600 bg-transparent !p-0 flex items-center gap-1.5">
@@ -167,7 +192,7 @@ export default function AiReviewPanel({ assId, sendId, maxScore, onUseComment, o
 
       {running && (
         <div className="mt-3 rounded-xl bg-pink-50/60 border border-pink-100 px-3.5 py-3 text-[13.5px] text-pink-700">
-          {running === "ai" ? "AI กำลังอ่านงานและตรวจตามเกณฑ์…" : "กำลังเทียบงานกับเกณฑ์…"}
+          {running === "ai" ? `AI กำลังอ่านงานและตรวจตามเกณฑ์…${provider === "local" ? " (AI บนเครื่องใช้เวลาประมาณ 20–40 วินาที)" : ""}` : "กำลังเทียบงานกับเกณฑ์…"}
         </div>
       )}
 
@@ -182,11 +207,21 @@ export default function AiReviewPanel({ assId, sendId, maxScore, onUseComment, o
 
       {result && !running && (
         <div className="mt-3 rounded-xl border border-gray-100 bg-white px-3.5 py-3 flex flex-col gap-3">
+          {result.concern && (
+            <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2.5 text-[13.5px] text-rose-800 flex gap-2">
+              <FaHeart className="mt-0.5 shrink-0 text-rose-500" />
+              <div>
+                <b>ควรอ่านงานนี้ด้วยตนเองและพูดคุยกับนักเรียน</b>
+                <div className="text-[13px] text-rose-700 mt-0.5">{result.concern.reason}</div>
+                <div className="text-[12px] text-rose-500 mt-0.5">ระบบแจ้งเตือนแบบไวไว้ก่อน อาจแจ้งเกินจริงได้ • ไม่เสนอคะแนนสำหรับงานนี้</div>
+              </div>
+            </div>
+          )}
           <div>
             <span className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-full border text-[13px] font-semibold ${st.cls}`}>
               <st.icon className="text-[12px]" /> {st.label}
             </span>
-            <span className="ml-2 text-[12.5px] text-gray-400">{result.method === "rules" ? "ตรวจตามเกณฑ์" : "ตรวจด้วย AI"}</span>
+            <span className="ml-2 text-[12.5px] text-gray-400">{result.method === "rules" ? "ตรวจตามเกณฑ์" : `ตรวจด้วย AI${result.answered ? ` • ${ANSWERED_LABEL[result.answered]}` : ""}`}</span>
             <p className="mt-2 text-[14px] text-gray-800 leading-relaxed">{result.summary}</p>
           </div>
 
@@ -211,7 +246,7 @@ export default function AiReviewPanel({ assId, sendId, maxScore, onUseComment, o
             </div>
           )}
 
-          <List title="ประเด็นสำคัญที่ยังขาด" items={result.missing} dot="bg-amber-400" />
+          <List title="ข้อที่ยังไม่ได้ตอบ" items={result.missing} dot="bg-amber-400" />
 
           {result.spelling.length > 0 && (
             <div>

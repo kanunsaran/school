@@ -18,6 +18,7 @@ import { resolveFileUrl } from "../../../../utils/media.js";
 import { API_BASE } from "../../../../utils/feedShared.js";
 import { filterSelectStyles } from "../../../../utils/reactSelectStyles.js";
 import AiReviewPanel from "../../../../components/AiReviewPanel.jsx";
+import AiBatchReview from "../../../../components/AiBatchReview.jsx";
 
 const formatShortDateTime = (d) => {
   if (!d) return null;
@@ -391,6 +392,8 @@ export default function WorkDetailPage() {
               <StatCard icon={FaUserCheck} cardCls="bg-purple-50" iconCls="bg-purple-100 text-purple-600" label="ตรวจแล้ว" value={`${counts.ตรวจแล้ว} คน`} sub={`${pctOf(counts.ตรวจแล้ว)}% ของทั้งหมด`} />
               <StatCard icon={FaTimesCircle} cardCls="bg-red-50" iconCls="bg-red-100 text-red-600" label="ยังไม่ส่ง" value={`${counts.ยังไม่ส่ง} คน`} sub={`${pctOf(counts.ยังไม่ส่ง)}% ของทั้งหมด`} />
             </div>
+
+            <AiBatchReview assId={id} maxScore={assignment.max_score} onApplied={load} />
 
             {/* ===== ตัวกรอง — แนวยาวเต็มความกว้าง ใต้การ์ดสถิติ ===== */}
             <div className="mt-5 flex flex-wrap items-center gap-2.5">

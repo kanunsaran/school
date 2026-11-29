@@ -204,6 +204,25 @@ export async function runAiReview(sendId, mode = "rules") {
   return response.data;
 }
 
+// ===== ตรวจด้วย AI ทั้งงาน (ทุกห้อง) — รันเบื้องหลังที่เซิร์ฟเวอร์ หน้าเว็บถามความคืบหน้าเป็นระยะ =====
+export async function startAiBatch(assId, { redo = false } = {}) {
+  const response = await axios.post(`${api}/ai-review/batch/${assId}`, { redo }, teacherAuth());
+  return response.data; // job
+}
+export async function getAiBatch(assId) {
+  const response = await axios.get(`${api}/ai-review/batch/${assId}`, teacherAuth());
+  return response.data; // { job, items }
+}
+export async function cancelAiBatch(assId) {
+  const response = await axios.post(`${api}/ai-review/batch/${assId}/cancel`, {}, teacherAuth());
+  return response.data;
+}
+// บันทึกคะแนนที่ AI เสนอทีเดียว (เฉพาะคนที่ยังไม่มีคะแนนและไม่ถูกแจ้งเตือน) — ไม่ส่งคืนให้นักเรียนอัตโนมัติ
+export async function applyAiBatchScores(assId, { withComment = false } = {}) {
+  const response = await axios.post(`${api}/ai-review/batch/${assId}/apply-scores`, { with_comment: withComment }, teacherAuth());
+  return response.data; // { applied, skipped_concern, skipped_no_score }
+}
+
 // ไฟล์แนบของการส่งงานหนึ่งครั้ง (ส่งได้หลายไฟล์ต่อ 1 send_id)
 export async function getSubmissionFiles(sendId) {
   try {
