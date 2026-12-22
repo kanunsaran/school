@@ -89,6 +89,55 @@ export const resultFromScores = (scores) => {
   };
 };
 
+// ---------- คะแนนเท่ากัน: ปุ่มสลับรหัส / ผลยังไม่ชัด ----------
+// รหัสที่เป็นไปได้เกินจำนวนนี้ (เช่น เท่ากัน 4 ด้านขึ้นไป) = ผลยังไม่ชัด ระบบไม่สรุปรหัสเดียว
+export const MAX_CLEAR_CODES = 6;
+const letterSet = (code) => [...code].sort().join("");
+
+// result = ผลจาก resultFromScores • picked = รหัสที่นักเรียนกดเลือก • goalDim = ด้านหลักของคณะเป้าหมาย
+// คืน view = ผลสำหรับแสดงทั้งหน้า (code + alternativeCodes = รหัสที่ใช้หาสาขา/อาชีพ) และ tie = ข้อมูลคะแนนเท่ากัน
+//  - ตัวอักษรชุดเดียวกัน 2 แบบ (ASR/SAR) → สลับดูทีละรหัส
+//  - ตัวอักษรชุดเดียวกันหลายแบบ (R = I = A → RIA, RAI, IRA…) → รหัสเดียว ลำดับสลับได้ ใช้ทุกแบบหาสาขา
+//  - หลายชุด (RIA / RIS) → ปุ่มละชุด
+//  - เกิน MAX_CLEAR_CODES → ผลยังไม่ชัด: มีเป้าหมายใช้รหัสที่มีด้านของเป้าหมาย ไม่มีใช้ทุกรหัส (ไม่ตัดเหลือแค่ 6 แบบแรก ซึ่งทำให้บางด้านหายไป)
+export const tieView = (result, picked = null, goalDim = null) => {
+  const all = possibleCodes(result.scores, Infinity);
+  const fixed = RIASEC_ORDER.filter((c) => all.every((x) => x.includes(c)));
+  const tiedDims = RIASEC_ORDER.filter((c) => !fixed.includes(c) && all.some((x) => x.includes(c)));
+  const unclear = all.length > MAX_CLEAR_CODES;
+  const sets = new Map();
+  all.forEach((c) => sets.set(letterSet(c), [...(sets.get(letterSet(c)) || []), c]));
+  const sameLetters = sets.size === 1 && all.length > 2;
+  let choices = [];
+  let pool;
+  let goalLed = false;
+  if (unclear) {
+    const withGoal = goalDim ? all.filter((c) => c.includes(goalDim)) : [];
+    goalLed = withGoal.length > 0;
+    pool = goalLed ? withGoal : all;
+  } else if (sets.size === 1) {
+    choices = sameLetters ? [all[0]] : all;
+    const code = choices.includes(picked) ? picked : choices[0];
+    pool = sameLetters ? all : [code];
+  } else {
+    choices = [...sets.values()].map((v) => v[0]);
+    const code = choices.includes(picked) ? picked : choices[0];
+    pool = sets.get(letterSet(code));
+  }
+  const code = pool[0];
+  return {
+    view: {
+      ...result,
+      code,
+      alternativeCodes: pool.slice(1),
+      // ด้านที่เสมอกันเรียงตามรหัสที่เลือก (คะแนนและอันดับไม่เปลี่ยน)
+      ranked: [...code, ...result.ranked.filter((c) => !code.includes(c))],
+      consistency: CONSISTENCY[hexDistance(code[0], code[1])],
+    },
+    tie: { all, choices, unclear, sameLetters, fixed, tiedDims, goalLed, goalDim },
+  };
+};
+
 // ผลรวมทั้งหมดของแบบสำรวจจากคำตอบ 60 ข้อ
 export const scoreRiasec = (answers) => resultFromScores(sumScores(answers));
 

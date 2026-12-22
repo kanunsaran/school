@@ -19,7 +19,7 @@ import { goalsOf, GOAL_RANK_LABEL, MYTCAS_HOME, fullUniName } from "../../../uti
 import AdmissionInfo from "../../../components/AdmissionInfo.jsx";
 import {
   RIASEC_ORDER, MAX_SCORE, MIN_SCORE, scorePercent, goalTargets, analyzeTarget, personalAdvice, hasGoal,
-  denseRank, tiedWith, rankLabel, matchGoalFaculties, exploreFaculties, exploreActivities, adviceSteps, careersForGoal, hexDistance,
+  denseRank, tiedWith, rankLabel, matchGoalFaculties, exploreFaculties, exploreActivities, adviceSteps, careersForGoal, tieView,
 } from "../../../utils/riasecScoring.js";
 
 // หน้าผลแบบสำรวจความสนใจ RIASEC
@@ -437,28 +437,26 @@ export default function ResultPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { loading, data, latest: rawLatest } = useMyRiasec(location.state);
-  // คะแนนเท่ากัน → รหัสเขียนได้หลายแบบ ให้นักเรียนกดสลับดูได้ (ทั้งหน้าคำนวณตามรหัสที่เลือก)
+  // คะแนนเท่ากัน → รหัสเขียนได้หลายแบบ ให้นักเรียนกดสลับดูได้ (ทั้งหน้าคำนวณตามรหัสที่เลือก) • เท่ากันหลายด้าน = ผลยังไม่ชัด (utils/riasecScoring.js tieView)
   const [pickedCode, setPickedCode] = useState(null);
-  const latest = useMemo(() => {
-    if (!rawLatest || rawLatest.legacy || !rawLatest.alternativeCodes?.length) return rawLatest;
-    const all = [rawLatest.code, ...rawLatest.alternativeCodes];
-    const code = all.includes(pickedCode) ? pickedCode : rawLatest.code;
-    if (code === rawLatest.code) return rawLatest;
-    return {
-      ...rawLatest,
-      code,
-      alternativeCodes: all.filter((c) => c !== code),
-      // ด้านที่เสมอกันเรียงตามรหัสที่เลือก (ลำดับคะแนนไม่เปลี่ยน)
-      ranked: [...code, ...rawLatest.ranked.filter((c) => !code.includes(c))],
-      consistency: { 1: "high", 2: "medium", 3: "low" }[hexDistance(code[0], code[1])],
-    };
-  }, [rawLatest, pickedCode]);
-  const allCodesRaw = rawLatest && !rawLatest.legacy ? [rawLatest.code, ...(rawLatest.alternativeCodes || [])] : [];
   const [animated, setAnimated] = useState(false);
   // undefined = กำลังโหลด, [] = ยังไม่ได้ตั้งเป้าหมาย — นักเรียนตั้งได้หลายข้อ (เรียงตามลำดับ เป้าหมายหลักก่อน)
   const [myGoals, setMyGoals] = useState(undefined);
   const [goalIdx, setGoalIdx] = useState(0);
   const myGoal = myGoals === undefined ? undefined : myGoals[goalIdx] || myGoals[0] || null;
+  // ด้านหลักของคณะเป้าหมาย — ใช้นำคำแนะนำเมื่อผลยังไม่ชัด
+  const goalDim = useMemo(() => {
+    if (!data || !myGoal) return null;
+    const t = goalTargets(data, { faculty_name: myGoal.faculty_name, goal_text: myGoal.goal_text })[0];
+    return t?.match.rows[0]?.dim || null;
+  }, [data, myGoal]);
+  const { latest, tie } = useMemo(() => {
+    if (!rawLatest || rawLatest.legacy) return { latest: rawLatest, tie: null };
+    const r = tieView(rawLatest, pickedCode, goalDim);
+    return { latest: r.view, tie: r.tie };
+  }, [rawLatest, pickedCode, goalDim]);
+  // ผลยังไม่ชัดและไม่มีเป้าหมายนำ → ไม่แนะนำสาขา/อาชีพ (เลือกจากด้านที่เท่ากันได้ไม่เป็นกลาง) ให้ลองกิจกรรมก่อน
+  const noPick = Boolean(tie?.unclear && !tie.goalLed);
 
   // GPAX ที่นักเรียนบันทึกไว้ (ใช้แนะนำขั้นตอนถัดไปเท่านั้น ไม่เกี่ยวกับผล RIASEC)
   const [grades, setGrades] = useState(undefined);
@@ -521,7 +519,7 @@ export default function ResultPage() {
     [ready, data, myGoals]
   );
   // สาขาที่ควรสำรวจ (≤ 3) — ใช้รหัสหลัก + รหัสทางเลือกจากคะแนนเท่ากัน ตามเกณฑ์ใน exploreFaculties
-  const explore = useMemo(() => (ready ? exploreFaculties(data, latest, goalNames) : []), [ready, data, latest, goalNames]);
+  const explore = useMemo(() => (ready && !noPick ? exploreFaculties(data, latest, goalNames) : []), [ready, noPick, data, latest, goalNames]);
   // กิจกรรมเพื่อสำรวจตัวเอง: ความสนใจเด่น + ด้านหลักของเป้าหมายที่ยังไม่ใช่ความสนใจเด่น (ไม่ใช้สาขาเป้าหมาย — อยู่ในการ์ดเป้าหมายแล้ว)
   const activities = useMemo(() => {
     if (!ready) return [];
@@ -596,9 +594,9 @@ export default function ResultPage() {
   const { scores, ranked } = latest;
   // ความสนใจเด่น = อันดับ 1–3 แบบนับคะแนนเท่ากัน (I = A ที่อันดับ 3 → แสดงทั้งคู่) เรียงคะแนนมากไปน้อย
   const topDims = ranked.filter((c) => denseRank(scores, c) <= 3);
-  const allCodes = [latest.code, ...latest.alternativeCodes];
   // ด้านที่ทำให้รหัสเป็นได้หลายแบบ (อยู่ในบางรหัสแต่ไม่ครบทุกรหัส)
-  const swingDims = RIASEC_ORDER.filter((c) => allCodes.some((x) => x.includes(c)) && !allCodes.every((x) => x.includes(c)));
+  const swingDims = tie.tiedDims;
+  const tiedScore = swingDims.length ? scores[swingDims[0]] : null;
   // กลุ่มด้านในอันดับ 1–3 ที่คะแนนเท่ากัน — ใช้อธิบายว่าทำไมรหัสเรียงแบบนี้ (เช่น A = S อันดับร่วม 1 → ASC หรือ SAC)
   const codeTies = [...new Set(topDims.map((c) => denseRank(scores, c)))]
     .map((rank) => ({ rank, dims: RIASEC_ORDER.filter((c) => topDims.includes(c) && denseRank(scores, c) === rank) }))
@@ -614,6 +612,7 @@ export default function ResultPage() {
   const atScore = (v) => RIASEC_ORDER.filter((c) => scores[c] === v).join("/");
   // ขั้นตอนถัดไปตามสถานะจริงของนักเรียน (ไม่ใช้รายการเดียวกันกับทุกคน)
   const goalA = analyses[0] || null;
+  const goalFacultyName = goalA?.faculty.name || null;
   // ข้อความเป้าหมายพูดถึงสาขาอื่นที่ไม่ใช่คณะที่เลือก (เช่น เลือกวิศวกรรมโยธา แต่เขียนว่าอยากเรียนกราฟิก)
   const goalTextMismatch = (() => {
     if (!myGoal?.faculty_name || !myGoal?.goal_text) return null;
@@ -634,6 +633,7 @@ export default function ResultPage() {
       ? "บันทึกเกรดในหน้าเป้าหมาย เพื่อเทียบกับ GPAX ขั้นต่ำในเกณฑ์รับเข้า"
       : grades && `เทียบ GPAX ของคุณ (${Number(grades.gpax).toFixed(2)}) กับ GPAX ขั้นต่ำของแต่ละรอบในส่วนเกณฑ์รับเข้า`,
     tieDims.length >= 2 && `ความสนใจด้าน${joinTh(tieDims.map((c) => TRAIT_NOUN[c]))}ได้คะแนนเท่ากัน ลองกิจกรรมของ${tieDims.length === 2 ? "ทั้งสองด้าน" : "ทุกด้าน"}เพื่อดูว่าชอบแบบไหนมากกว่า`,
+    tie.unclear && "หลังลองกิจกรรมแล้ว ทำแบบทดสอบอีกครั้ง โดยตอบตามความรู้สึกจริง ไม่ต้องกลัวตอบผิด — ผลจะชัดขึ้นเมื่อแต่ละด้านคะแนนต่างกัน",
     latest.lowDifferentiation && "คะแนนแต่ละด้านใกล้กัน ลองกิจกรรมหลายแบบก่อนตัดสินใจเลือกสาขา",
     "ปรึกษาครูแนะแนวเมื่อยังไม่แน่ใจ หรืออยากได้มุมมองเพิ่มเติม",
   ].filter(Boolean);
@@ -703,25 +703,45 @@ export default function ResultPage() {
         <div className="grid grid-cols-1 lg:grid-cols-[260px_minmax(0,1fr)]">
           <div className="flex flex-col items-center justify-center text-center gap-2 px-5 py-6 border-b lg:border-b-0 lg:border-r border-pink-100/70">
             <div className="text-[15px] font-semibold text-gray-700">รหัส RIASEC ของคุณ</div>
-            <div className="text-[54px] leading-none font-extrabold tracking-wide text-pink-500">{latest.code}</div>
-            {allCodesRaw.length > 1 && (
-              <div className="w-full">
-                <div className="text-[12.5px] text-gray-500">คะแนนบางด้านเท่ากัน กดดูอีกรหัสได้</div>
-                <div className="mt-1.5 flex flex-wrap justify-center gap-1.5">
-                  {allCodesRaw.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setPickedCode(c)}
-                      className={`rounded-full border px-3 py-1 text-[14px] font-bold tracking-wide transition ${c === latest.code ? "!bg-pink-500 border-pink-500 text-white" : "bg-white border-pink-200 text-pink-600 hover:!bg-pink-50"}`}
-                    >
-                      {c}
-                    </button>
+            {tie.unclear ? (
+              <>
+                <div className="text-[30px] leading-tight font-extrabold text-pink-500">ผลยังไม่ชัด</div>
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {swingDims.map((c) => (
+                    <span key={c} className={`h-8 w-8 rounded-lg grid place-items-center text-[15px] font-bold ${DIM_THEME[c].icon} ${DIM_THEME[c].text}`}>{c}</span>
                   ))}
                 </div>
-              </div>
+                <div className="text-[13px] text-gray-500 leading-5">
+                  {tie.fixed.length > 0 && <>ด้าน {tie.fixed.join(", ")} ชัดแล้ว • </>}
+                  ด้าน {swingDims.join(", ")} ได้ {tiedScore} คะแนนเท่ากัน ระบบยังสรุปรหัสเดียวไม่ได้
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="text-[54px] leading-none font-extrabold tracking-wide text-pink-500">{latest.code}</div>
+                {tie.choices.length > 1 && (
+                  <div className="w-full">
+                    <div className="text-[12.5px] text-gray-500">คะแนนบางด้านเท่ากัน กดดูอีกรหัสได้</div>
+                    <div className="mt-1.5 flex flex-wrap justify-center gap-1.5">
+                      {tie.choices.map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => setPickedCode(c)}
+                          className={`rounded-full border px-3 py-1 text-[14px] font-bold tracking-wide transition ${c === latest.code ? "!bg-pink-500 border-pink-500 text-white" : "bg-white border-pink-200 text-pink-600 hover:!bg-pink-50"}`}
+                        >
+                          {c}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {tie.sameLetters && (
+                  <div className="text-[12.5px] text-gray-500 leading-5">ด้าน {swingDims.join(", ")} คะแนนเท่ากัน ลำดับตัวอักษรสลับกันได้ ความหมายเหมือนกัน</div>
+                )}
+                <span className="rounded-full bg-pink-50 border border-pink-100 px-3 py-1 text-[13px] font-medium text-pink-600">ความสนใจอันดับ 1–3</span>
+              </>
             )}
-            <span className="rounded-full bg-pink-50 border border-pink-100 px-3 py-1 text-[13px] font-medium text-pink-600">ความสนใจอันดับ 1–3</span>
             <button type="button" onClick={() => setShowScores((v) => !v)} className="mt-1 rounded-xl border border-pink-300 bg-white px-4 py-2 text-[14px] font-medium text-pink-600 hover:bg-pink-50">
               {showScores ? "ซ่อนคะแนน" : "ดูคะแนนทั้งหมด"}
             </button>
@@ -748,7 +768,22 @@ export default function ResultPage() {
               <span className="text-pink-400 font-bold mr-1">“</span>
               {summary}
             </div>
-            {codeTies.length > 0 && (
+            {tie.unclear && (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-[14px] text-amber-900 leading-6">
+                <div className="font-semibold">คะแนนหลายด้านเท่ากัน — ระบบจะไม่บังคับเลือกรหัสเดียว</div>
+                {tie.goalLed ? (
+                  <div>
+                    จึงใช้<b>เป้าหมายของคุณ</b>{goalFacultyName ? ` (${nm(goalFacultyName)} · ด้าน ${tie.goalDim})` : ` (ด้าน ${tie.goalDim})`} นำคำแนะนำ — สาขาและอาชีพด้านล่างมาจากรหัสที่มีด้าน {tie.goalDim} เท่านั้น
+                  </div>
+                ) : (
+                  <div>
+                    {hasGoal(myGoal) ? `เป้าหมายของคุณอยู่ด้าน ${tie.goalDim || "ที่ระบบยังหาไม่เจอ"} ซึ่งไม่ได้อยู่ในด้านที่คะแนนเท่ากัน ` : "คุณยังไม่ได้ตั้งเป้าหมาย "}
+                    ระบบจึงยังไม่แนะนำสาขา ลองทำ<b>กิจกรรมด้านละ 1 ข้อ</b>ด้านล่าง แล้วสังเกตว่าชอบด้านไหน จากนั้นตั้งเป้าหมาย หรือปรึกษาครูแนะแนว
+                  </div>
+                )}
+              </div>
+            )}
+            {!tie.unclear && codeTies.length > 0 && (
               <p className="mt-2 text-[12.5px] text-gray-400">
                 {codeTies.map((g) => `${g.dims.join(" และ ")} อันดับร่วม ${g.rank}`).join(" • ")} — ด้านที่คะแนนเท่ากันสลับลำดับได้ (กดเลือกรหัสด้านซ้าย)
               </p>
@@ -822,7 +857,9 @@ export default function ResultPage() {
 
         <TopicCard tone="sky" title={`สาขาที่ควรสำรวจ${explore.length ? ` (${explore.length} อันดับ)` : ""}`} subtitle="เลือกสาขาที่ตรงกับความสนใจ" open={more.majors} lockH={topicOpen ? topicLockH : null} onToggle={() => toggleMore("majors")} canExpand={explore.length > 0}>
           {explore.length === 0 ? (
-            <p className="text-[14px] text-gray-500">ยังไม่มีสาขาที่เชื่อมกับความสนใจเด่นได้ชัดเจน ลองปรึกษาครูแนะแนวเพื่อสำรวจเพิ่มเติม</p>
+            <p className="text-[14px] text-gray-500">
+              {noPick ? "คะแนนหลายด้านเท่ากัน — ลองกิจกรรมก่อน แล้วตั้งเป้าหมาย ระบบจะแนะนำสาขาตามเป้าหมายให้" : "ยังไม่มีสาขาที่เชื่อมกับความสนใจเด่นได้ชัดเจน ลองปรึกษาครูแนะแนวเพื่อสำรวจเพิ่มเติม"}
+            </p>
           ) : (
             <ol className="space-y-3">
               {explore.map(({ row, links }, i) => {
@@ -856,7 +893,7 @@ export default function ResultPage() {
 
         <TopicCard tone="orange" title={`อาชีพตัวอย่าง${resultCareers.length ? ` (${resultCareers.length} อาชีพ)` : ""}`} subtitle="อาชีพที่สอดคล้องกับคุณ" open={more.careers} lockH={topicOpen ? topicLockH : null} onToggle={() => toggleMore("careers")} canExpand={resultCareers.length > 0}>
           {resultCareers.length === 0 ? (
-            <p className="text-[14px] text-gray-500">ยังไม่มีข้อมูลอาชีพที่เกี่ยวข้อง</p>
+            <p className="text-[14px] text-gray-500">{noPick ? "จะแสดงเมื่อผลชัดขึ้น หรือเมื่อตั้งเป้าหมายแล้ว" : "ยังไม่มีข้อมูลอาชีพที่เกี่ยวข้อง"}</p>
           ) : (
             <ul className="space-y-3">
               {resultCareers.map((c, i) => {
