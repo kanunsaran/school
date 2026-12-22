@@ -5,8 +5,8 @@
 const express = require('express');
 const path = require('path');
 const fs = require('fs/promises');
+const { execFile } = require('child_process');
 const mammoth = require('mammoth');
-const { PDFParse } = require('pdf-parse');
 const { reviewByRules } = require('../utils/ruleReview');
 const { SCOPE, applyConcern, finalizeReview, criteriaPoints } = require('../utils/guidance');
 const { pool } = require('../db');
@@ -339,6 +339,18 @@ function fixThaiPdfText(text) {
     .replace(/(?<=[\u0E01-\u0E4E])Q(?![A-Za-z0-9])/g, '\u0E49');
 }
 
+// pdf-parse พ่วงไลบรารี native (@napi-rs/canvas) ที่ต้องใช้ CPU รุ่นใหม่ — บน VM ที่ตั้ง CPU แบบพื้นฐาน (ไม่มี SSE4.2/AVX)
+// แค่ require ก็ทำให้ทั้งโปรเซสดับ (illegal instruction, exit 132) ดักด้วย try/catch ไม่ได้
+// จึงลองโหลดในโปรเซสแยกครั้งแรกที่ต้องใช้ก่อน (จำผลไว้) แล้วค่อยโหลดจริง — โหลดไม่ได้ = แจ้งว่าอ่าน PDF ไม่ได้ แทนที่ server จะล่ม
+let pdfParseReady;
+function loadPdfParse() {
+  pdfParseReady ??= new Promise((resolve) => {
+    execFile(process.execPath, ['-e', "require('pdf-parse')"], { cwd: path.join(__dirname, '..'), timeout: 30000 },
+      (err) => resolve(!err));
+  });
+  return pdfParseReady.then((ok) => (ok ? require('pdf-parse') : null));
+}
+
 // ดึงข้อความจากไฟล์สำหรับตรวจตามเกณฑ์ (ไม่ส่งออกนอกเซิร์ฟเวอร์) — รูปภาพ/ภาพสแกนไม่มีตัวอักษรจึงตรวจไม่ได้
 async function filesToTexts(files) {
   const texts = [];
@@ -356,7 +368,9 @@ async function filesToTexts(files) {
     try {
       if (ext === '.pdf') {
         if (data.length > MAX_PDF_BYTES) { report.push({ name, read: false, reason: 'PDF ใหญ่เกิน 10MB' }); continue; }
-        const parser = new PDFParse({ data });
+        const pdfParse = await loadPdfParse();
+        if (!pdfParse) { report.push({ name, read: false, reason: 'เซิร์ฟเวอร์นี้อ่าน PDF ไม่ได้ (CPU ไม่รองรับ) — ครูเปิดไฟล์ดูเอง' }); continue; }
+        const parser = new pdfParse.PDFParse({ data });
         try { text = fixThaiPdfText((await parser.getText()).text); } finally { await parser.destroy(); }
       } else if (ext === '.docx') {
         text = (await mammoth.extractRawText({ buffer: data })).value;
