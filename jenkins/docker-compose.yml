@@ -1,0 +1,24 @@
+# Jenkins สำหรับ deploy อัตโนมัติบน server มหาลัย — แยกจาก docker-compose.yml หลัก เพื่อไม่ให้ deploy ไปรีสตาร์ท Jenkins เอง
+# ต้องมี jenkins/.env: DOCKER_GID=<เลขกลุ่ม docker ของเครื่อง>  (getent group docker | cut -d: -f3)
+name: jenkins
+services:
+  jenkins:
+    build: .
+    restart: unless-stopped
+    # uid 1000 = ผู้ใช้ project บน server และ jenkins ใน image → git pull ได้โดยเจ้าของไฟล์ไม่เปลี่ยน
+    user: "1000:1000"
+    group_add:
+      - "${DOCKER_GID:?ตั้ง DOCKER_GID ใน jenkins/.env ก่อน}"
+    ports:
+      # เปิดเฉพาะในเครื่อง (Jenkins สั่ง Docker ได้ = สิทธิ์เท่า root) • เข้าผ่าน ssh -L 8080:localhost:8080
+      - "127.0.0.1:${JENKINS_PORT:-8080}:8080"
+    environment:
+      TZ: Asia/Bangkok
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+      # path ในคอนเทนเนอร์ต้องตรงกับบนเครื่อง เพราะ compose ส่ง path ของ volume ให้ Docker ของเครื่อง
+      - ${APP_DIR:-/home/project/school}:${APP_DIR:-/home/project/school}
+
+volumes:
+  jenkins_home:
