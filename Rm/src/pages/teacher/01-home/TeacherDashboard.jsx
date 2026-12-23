@@ -392,7 +392,7 @@ export default function TeacherDashboard() {
             <div className="flex-1 min-w-0">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
-                  <h1 className="page-title">สวัสดีคุณครู{teacherName ? ` ${teacherName}` : ""}</h1>
+                  <h1 className="page-title">สวัสดี คุณครู{teacherName ? ` ${teacherName}` : ""}</h1>
                   <p className="page-subtitle mt-0.5">ภาพรวมงานแนะแนวและเนื้อหาที่คุณดูแล</p>
                 </div>
                 <button
