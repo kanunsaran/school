@@ -1,13 +1,14 @@
 import { useState } from "react";
+import { getCurrentUser } from "../../../utils/auth.js";
 import { useParams } from "react-router-dom";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import Swal from "sweetalert2";
 import { getdatayc } from "../../../callapi/callapi_user";
 import { getComments } from "../../../callapi/callapi_user";
 import { addComment } from "../../../callapi/callapi_user";
 import { getPostitLikeStatus, togglePostitLike } from "../../../callapi/callapi_user";
 import { getStudent, getTeacher } from "../../../callapi/callapi_user";
-import { deletePostit, deleteYcComment } from "../../../callapi/callapi_user";
+import { deletePostit, deleteYcComment, updateYcComment } from "../../../callapi/callapi_user";
 import { getPostitColor, getPostitTape, getPostitColorStyle, getPostitTapeStyle, POSTIT_COLOR_MAP, POSTIT_TAPE_MAP } from "../../../utils/postit";
 import TeacherSidebarNav from "../../../layout/TeacherSidebar.jsx";
 import StudentSidebarNav from "../../../layout/StudentSidebar.jsx";
@@ -36,10 +37,9 @@ import {
   FaTimes,
 } from "react-icons/fa";
 
-// ⚠️ TODO: ทดไว้ก่อน รอทำหน้า login ค่อยเอา user_id จริงมาแทน
-const CURRENT_USER_ID = "1";
-
 export default function YCPostDetailPage({ studentMode = false }) {
+    // ผู้ใช้ที่ล็อกอินอยู่จริง (เดิมตายตัวเป็น "1" ทำให้โพสต์/ไลก์ทุกอันเป็นของผู้ใช้ไอดี 1)
+    const CURRENT_USER_ID = String(getCurrentUser()?.user_id ?? "");
   const navigate = useNavigate();
 
   const { id } = useParams();
@@ -51,6 +51,13 @@ export default function YCPostDetailPage({ studentMode = false }) {
   const [liked, setLiked] = useState(false);
   const [authorName, setAuthorName] = useState("");
   const [expandedComment, setExpandedComment] = useState(null);
+  // ข้อความระหว่างแก้คอมเมนต์ที่เปิดอยู่ (null = ไม่ได้แก้)
+  const [editingText, setEditingText] = useState(null);
+
+  // เจ้าของคอมเมนต์แก้/ลบได้ • ครูลบได้ทุกอัน (เผื่อไม่เหมาะสม)
+  const isCommentOwner = (c) => !!CURRENT_USER_ID && String(c.ownerId) === CURRENT_USER_ID;
+  const canDeleteComment = (c) => !studentMode || isCommentOwner(c);
+  const closeExpanded = () => { setExpandedComment(null); setEditingText(null); };
 
   useEffect(() => {
 
@@ -155,6 +162,13 @@ export default function YCPostDetailPage({ studentMode = false }) {
 
     } catch (err) {
       console.error(err);
+      const data = err?.response?.data;
+      Swal.fire({
+        icon: data?.code === "PROFANITY" ? "warning" : "error",
+        title: data?.code === "PROFANITY" ? "มีคำไม่สุภาพ" : "ส่งความคิดเห็นไม่สำเร็จ",
+        text: data?.code === "PROFANITY" ? data.message : "ลองใหม่อีกครั้ง",
+        confirmButtonColor: "#ec4899",
+      });
     }
 
   }
@@ -197,7 +211,7 @@ export default function YCPostDetailPage({ studentMode = false }) {
     }
   }
 
-  // ครูลบคอมเมนต์ของนักเรียนได้ เผื่อไม่เหมาะสม
+  // ลบคอมเมนต์: เจ้าของลบของตัวเองได้ ครูลบได้ทุกอัน
   async function handleDeleteComment(commentId) {
     const result = await Swal.fire({
       title: "ลบคอมเมนต์นี้?",
@@ -213,9 +227,31 @@ export default function YCPostDetailPage({ studentMode = false }) {
       await deleteYcComment(commentId);
       setComments((prev) => prev.filter((c) => c.comment_id !== commentId));
       setExpandedComment((prev) => (prev?.id === commentId ? null : prev));
+      setEditingText(null);
     } catch (err) {
       console.error(err);
-      Swal.fire({ icon: "error", title: "ลบคอมเมนต์ไม่สำเร็จ" });
+      Swal.fire({ icon: "error", title: "ลบคอมเมนต์ไม่สำเร็จ", text: err?.response?.data?.message });
+    }
+  }
+
+  // บันทึกคอมเมนต์ที่แก้ (เฉพาะเจ้าของ) — ตรวจคำหยาบที่ backend เหมือนตอนส่งใหม่
+  async function handleSaveCommentEdit() {
+    const text = (editingText || "").trim();
+    if (!text || !expandedComment) return;
+    try {
+      await updateYcComment(expandedComment.id, text);
+      setComments((prev) => prev.map((c) => (c.comment_id === expandedComment.id ? { ...c, comment_text: text } : c)));
+      setExpandedComment((prev) => ({ ...prev, text }));
+      setEditingText(null);
+    } catch (err) {
+      console.error(err);
+      const data = err?.response?.data;
+      Swal.fire({
+        icon: data?.code === "PROFANITY" ? "warning" : "error",
+        title: data?.code === "PROFANITY" ? "มีคำไม่สุภาพ" : "แก้ไขคอมเมนต์ไม่สำเร็จ",
+        text: data?.message || "ลองใหม่อีกครั้ง",
+        confirmButtonColor: "#ec4899",
+      });
     }
   }
 
@@ -343,13 +379,15 @@ export default function YCPostDetailPage({ studentMode = false }) {
                     tape: ["pink", "blue", "yellow"][index % 3],
                     color: ["pink", "blue", "yellow"][index % 3],
                     size: "sm",
+                    ownerId: c.user_user_id,
                   };
                   return (
                     <MiniPostIt
                       key={c.comment_id}
                       post={miniPost}
                       onClick={() => setExpandedComment(miniPost)}
-                      onDelete={!studentMode ? () => handleDeleteComment(c.comment_id) : null}
+                      onEdit={isCommentOwner(miniPost) ? () => { setExpandedComment(miniPost); setEditingText(miniPost.text); } : null}
+                      onDelete={canDeleteComment(miniPost) ? () => handleDeleteComment(c.comment_id) : null}
                     />
                   );
                 })}
@@ -363,27 +401,48 @@ export default function YCPostDetailPage({ studentMode = false }) {
       {expandedComment && (
         <div
           className="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-6"
-          onClick={() => setExpandedComment(null)}
+          onClick={closeExpanded}
         >
           <div className="w-full max-w-[420px] relative" onClick={(e) => e.stopPropagation()}>
             <button
               type="button"
-              onClick={() => setExpandedComment(null)}
+              onClick={closeExpanded}
               className="absolute -top-3 -right-3 z-10 w-9 h-9 rounded-full bg-white shadow-md text-gray-600 hover:text-gray-900 flex items-center justify-center"
               title="ปิด"
             >
               <FaTimes size={14} />
             </button>
-            {!studentMode && (
-              <button
-                type="button"
-                onClick={() => handleDeleteComment(expandedComment.id)}
-                className="absolute -top-3 left-1/2 -translate-x-1/2 z-10 h-9 px-3.5 rounded-full bg-white shadow-md text-red-500 hover:bg-red-50 flex items-center gap-1.5 text-[12.5px] font-medium"
-              >
-                <FaTrash size={11} /> ลบคอมเมนต์นี้
-              </button>
+            {editingText === null ? (
+              <BigPostIt post={expandedComment} />
+            ) : (
+              <div className="bg-white rounded-2xl shadow-lg p-5">
+                <div className="text-[14px] font-medium mb-2">แก้ไขคอมเมนต์</div>
+                <textarea
+                  value={editingText}
+                  onChange={(e) => setEditingText(e.target.value)}
+                  autoFocus
+                  rows={5}
+                  className="w-full border border-gray-200 bg-gray-50 rounded-xl p-3 text-[15px] outline-none focus:border-pink-400 resize-none"
+                />
+                <div className="flex justify-end gap-2 mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setEditingText(null)}
+                    className="px-4 py-2 bg-gray-200 text-gray-700 rounded-xl hover:bg-gray-300 text-[14px]"
+                  >
+                    ยกเลิก
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveCommentEdit}
+                    disabled={!editingText.trim()}
+                    className="px-4 py-2 bg-pink-500 text-white rounded-xl hover:bg-pink-600 disabled:opacity-40 text-[14px]"
+                  >
+                    บันทึก
+                  </button>
+                </div>
+              </div>
             )}
-            <BigPostIt post={expandedComment} />
           </div>
         </div>
       )}
@@ -466,7 +525,7 @@ function BigPostIt({ post }) {
   );
 }
 
-function MiniPostIt({ post, onClick, onDelete }) {
+function MiniPostIt({ post, onClick, onEdit, onDelete }) {
   const palette = POSTIT_COLOR_MAP;
   const tape = POSTIT_TAPE_MAP;
 
@@ -480,10 +539,13 @@ function MiniPostIt({ post, onClick, onDelete }) {
 
   return (
     <div className="relative group">
-      <button
-        type="button"
+      {/* ใช้ div แทน button เพราะข้างในมีปุ่มเมนู (ปุ่มซ้อนปุ่มไม่ได้) */}
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onClick}
-        className="text-left w-full active:scale-[0.99] transition"
+        onKeyDown={(e) => { if (e.key === "Enter") onClick?.(); }}
+        className="text-left w-full cursor-pointer active:scale-[0.99] transition"
         style={{ backgroundColor: "#ffffff" }}
         title="ดูคอมเมนต์นี้"
       >
@@ -501,23 +563,74 @@ function MiniPostIt({ post, onClick, onDelete }) {
             style={{ transform: r }}
           >
             <div className="absolute inset-0 opacity-50 pointer-events-none bg-[linear-gradient(to_bottom,rgba(255,255,255,0.55),rgba(255,255,255,0))]" />
-            <div className="p-4 whitespace-pre-line text-gray-900 leading-relaxed relative">
+            <div className={`p-4 whitespace-pre-line text-gray-900 leading-relaxed relative ${onEdit || onDelete ? "pr-9" : ""}`}>
               {post.text}
             </div>
             <div className="absolute right-0 bottom-0 w-9 h-9 bg-white/22 rounded-tl-2xl" />
+
+            {/* เมนูอยู่ในตัวโพสต์อิท → เอียงไปพร้อมกัน ไม่ลอยออกนอกกระดาษ */}
+            {(onEdit || onDelete) && (
+              <div className="absolute top-2 right-2 z-10">
+                <CommentMenu onEdit={onEdit} onDelete={onDelete} />
+              </div>
+            )}
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ===== เมนูจุดสามจุดบนคอมเมนต์ — แก้ไข (เจ้าของ) / ลบ (เจ้าของหรือครู) ===== */
+function CommentMenu({ onEdit, onDelete }) {
+  const [open, setOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
+  const dot = { display: "block", width: "4px", height: "4px", borderRadius: "9999px", backgroundColor: "#374151" };
+
+  return (
+    <div className="relative" ref={menuRef}>
+      <button
+        type="button"
+        title="ตัวเลือก"
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+        className="w-6 h-6 flex items-center justify-center gap-[3px] opacity-70 hover:opacity-100"
+        style={{ background: "transparent", border: "none", padding: 0, cursor: "pointer" }}
+      >
+        <span style={dot} /><span style={dot} /><span style={dot} />
       </button>
 
-      {onDelete && (
-        <button
-          type="button"
-          onClick={(e) => { e.stopPropagation(); onDelete(); }}
-          title="ลบคอมเมนต์นี้"
-          className="absolute top-1 right-1 w-7 h-7 rounded-full bg-white/90 shadow text-red-500 hover:bg-red-50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
-        >
-          <FaTrash size={11} />
-        </button>
+      {open && (
+        <div className="absolute right-0 top-8 z-20 w-28 bg-white rounded-xl shadow-lg border border-gray-100 py-1 text-[13.5px]">
+          {onEdit && (
+            <button
+              type="button"
+              style={{ backgroundColor: "white" }}
+              onClick={(e) => { e.stopPropagation(); setOpen(false); onEdit(); }}
+              className="w-full text-left px-3 py-2 text-gray-600 hover:bg-gray-50"
+            >
+              แก้ไข
+            </button>
+          )}
+          {onDelete && (
+            <button
+              type="button"
+              style={{ backgroundColor: "white" }}
+              onClick={(e) => { e.stopPropagation(); setOpen(false); onDelete(); }}
+              className="w-full text-left px-3 py-2 text-red-500 hover:bg-red-50"
+            >
+              ลบ
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

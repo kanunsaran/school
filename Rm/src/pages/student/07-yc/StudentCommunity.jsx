@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from "react";
+import { getCurrentUser } from "../../../utils/auth.js";
 import { useNavigate } from "react-router-dom";
 import SidebarNav from "../../../layout/StudentSidebar.jsx";
 import Header from "../../../layout/Header";
@@ -14,6 +15,7 @@ import {
 } from "react-icons/fa";
 import {
     getdatayc,
+    getComments,
     createPostit,
     updatePostit,
     deletePostit,
@@ -30,10 +32,9 @@ import {
     PRESET_TAPES,
 } from "../../../utils/postit.js";
 
-// ⚠️ TODO: ทดไว้ก่อน รอทำหน้า login ค่อยเอา user_id จริงมาแทน
-const CURRENT_USER_ID = "1";
-
 export default function StudentCommunityPage() {
+    // ผู้ใช้ที่ล็อกอินอยู่จริง (เดิมตายตัวเป็น "1" ทำให้โพสต์/ไลก์ทุกอันเป็นของผู้ใช้ไอดี 1)
+    const CURRENT_USER_ID = String(getCurrentUser()?.user_id ?? "");
     const navigate = useNavigate();
 
     // หมวดหมู่ชุดเดียวกับฝั่งครู กันกรอง/แสดงผลไม่ตรงกัน + เพิ่มชิป "โพสต์ของฉัน" ไว้อันที่ 2 ต่อจาก "ทั้งหมด"
@@ -51,6 +52,18 @@ export default function StudentCommunityPage() {
         async function fetchPosts() {
             try {
                 const res = await getdatayc();
+
+                // นับคอมเมนต์จริงจากตาราง post_comment (p.comments ในตาราง postit ไม่เคยอัปเดต) — แบบเดียวกับหน้าครู
+                const commentCountByPost = {};
+                try {
+                    const allComments = await getComments();
+                    allComments.forEach((c) => {
+                        const key = String(c.postit_post_id);
+                        commentCountByPost[key] = (commentCountByPost[key] || 0) + 1;
+                    });
+                } catch (err) {
+                    console.error("โหลดจำนวนคอมเมนต์ไม่สำเร็จ:", err);
+                }
 
                 const mapped = await Promise.all(
                     res.data.map(async (p) => {
@@ -71,7 +84,7 @@ export default function StudentCommunityPage() {
                             text: p.content,
                             likes: likeStatus.count,
                             liked: likeStatus.liked,
-                            comments: p.comments ?? 0,
+                            comments: commentCountByPost[String(p.post_id)] || 0,
                             shares: p.shares ?? 0,
                         };
                     })
@@ -113,9 +126,11 @@ export default function StudentCommunityPage() {
             };
 
             setPosts((prev) => [newPost, ...prev]);
+            return true;
         } catch (err) {
             console.error("สร้างโพสต์ไม่สำเร็จ:", err);
-            alert("สร้างโพสต์ไม่สำเร็จ ลองใหม่อีกครั้ง");
+            showPostError(err, "สร้างโพสต์ไม่สำเร็จ ลองใหม่อีกครั้ง");
+            return false;
         }
     };
 
@@ -134,9 +149,11 @@ export default function StudentCommunityPage() {
                     p.id === postId ? { ...p, text, category: topic, color, tape } : p
                 )
             );
+            return true;
         } catch (err) {
             console.error("แก้ไขโพสต์ไม่สำเร็จ:", err);
-            alert("แก้ไขโพสต์ไม่สำเร็จ (แก้ไขได้เฉพาะโพสต์ของตัวเอง)");
+            showPostError(err, "แก้ไขโพสต์ไม่สำเร็จ (แก้ไขได้เฉพาะโพสต์ของตัวเอง)");
+            return false;
         }
     };
 
@@ -294,13 +311,12 @@ export default function StudentCommunityPage() {
                 <CreatePostModal
                     initialData={editingPost}
                     onClose={closeComposer}
-                    onSubmit={(text, color, tape, topic) => {
-                        if (editingPost) {
-                            handleUpdatePost(editingPost.id, text, topic, color, tape);
-                        } else {
-                            addPost(text, topic, color, tape);
-                        }
-                        closeComposer();
+                    onSubmit={async (text, color, tape, topic) => {
+                        const ok = editingPost
+                            ? await handleUpdatePost(editingPost.id, text, topic, color, tape)
+                            : await addPost(text, topic, color, tape);
+                        // ถ้าไม่ผ่าน (เช่น มีคำไม่สุภาพ) ให้หน้าต่างเขียนโพสต์เปิดค้างไว้ แก้ข้อความต่อได้เลย
+                        if (ok) closeComposer();
                     }}
                 />
             )}
@@ -309,6 +325,16 @@ export default function StudentCommunityPage() {
 }
 
 /* ================= MODAL ================= */
+/* แจ้งเตือนเมื่อโพสต์ไม่ผ่าน — ถ้า backend บอกว่ามีคำไม่สุภาพ แสดงข้อความนั้น */
+function showPostError(err, fallback) {
+    const data = err?.response?.data;
+    if (data?.code === "PROFANITY") {
+        Swal.fire({ icon: "warning", title: "มีคำไม่สุภาพ", text: data.message, confirmButtonColor: "#ec4899" });
+    } else {
+        Swal.fire({ icon: "error", title: "ไม่สำเร็จ", text: fallback, confirmButtonColor: "#ec4899" });
+    }
+}
+
 function CreatePostModal({ onClose, onSubmit, initialData }) {
     const isEditing = !!initialData;
 

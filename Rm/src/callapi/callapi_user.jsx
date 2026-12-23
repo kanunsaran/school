@@ -340,15 +340,14 @@ export async function getComments() {
 
 export async function addComment(comment_text, postId) {
 
-  const token = localStorage.getItem("token");
-  const user_user_id = "2"
+  // backend ดูจาก token ว่าใครคอมเมนต์ — ไม่ต้องส่ง user_user_id
+  const token = getCurrentUser()?.token;
   try {
     const response = await axios.post(
       `${api}/post_comment`,
       {
         comment_text: comment_text,
         postit_post_id: postId,
-        user_user_id 
       },
       {
         headers: {
@@ -366,8 +365,18 @@ export async function addComment(comment_text, postId) {
   }
 }
 
+// แก้ข้อความคอมเมนต์ YC — backend ยอมเฉพาะเจ้าของคอมเมนต์ (ดูจาก token)
+export async function updateYcComment(commentId, comment_text) {
+  const response = await axios.put(
+    `${api}/post_comment/${commentId}`,
+    { comment_text },
+    { headers: { "Content-Type": "application/json", Authorization: `Bearer ${getCurrentUser()?.token}` } }
+  );
+  return response.data;
+}
+
 export async function deleteYcComment(commentId) {
-  const token = localStorage.getItem("token");
+  const token = getCurrentUser()?.token;
   try {
     const response = await axios.delete(`${api}/post_comment/${commentId}`, {
       headers: { Authorization: `Bearer ${token}` },

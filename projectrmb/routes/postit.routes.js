@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { pool } = require('../db');
+const { profanityMessage } = require('../utils/profanity');
 
 // ---------------------- GET ทั้งหมด ----------------------
 router.get('/', async (_req, res) => {
@@ -44,6 +45,8 @@ router.post('/', async (req, res) => {
     if (!content) {
       return res.status(400).json({ message: 'content is required' });
     }
+    const badPost = profanityMessage(content);
+    if (badPost) return res.status(400).json({ message: badPost, code: 'PROFANITY' });
 
     const [result] = await pool.query(
       `INSERT INTO postit (content, category, user_user_id, color, tape) VALUES (?, ?, ?, ?, ?)`,
@@ -77,6 +80,9 @@ router.put('/:id', async (req, res) => {
       user_user_id,
     } = req.body;
     const id = req.params.id;
+
+    const badEdit = profanityMessage(content);
+    if (badEdit) return res.status(400).json({ message: badEdit, code: 'PROFANITY' });
 
     const [rows] = await pool.query(
       `SELECT user_user_id FROM postit WHERE post_id = ? AND deleted_at IS NULL`,
