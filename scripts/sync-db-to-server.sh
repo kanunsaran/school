@@ -4,11 +4,15 @@
 # - ส่งไฟล์อัปโหลด (projectrmb/uploads) ที่ยังไม่มีบน server ขึ้นไปด้วย (ไม่ลบไฟล์บน server)
 # - พิมพ์รหัสผ่าน server ครั้งเดียว (ใช้การเชื่อมต่อ SSH ร่วมกัน)
 #
-# usage: ./scripts/sync-db-to-server.sh [user@host]   (ค่าเริ่มต้น root@178.128.58.65)
+# ⚠️ เขียนทับฐานข้อมูลเว็บจริงทั้งก้อน — ข้อมูลที่เพิ่มบนเว็บจริงหลังจาก export จาก XAMPP จะหาย
+#
+# usage: ./scripts/sync-db-to-server.sh user@host   (ต้องระบุเอง ไม่มีค่าเริ่มต้น กันรันผิดเครื่อง)
+#        REMOTE_DIR=path/ใต้home ./scripts/sync-db-to-server.sh user@host   (ค่าเริ่มต้น school → ~/school)
 set -euo pipefail
 
-SERVER="${1:-root@178.128.58.65}"
-REMOTE_DIR="school"
+SERVER="${1:-}"
+[ -n "$SERVER" ] || { echo "ระบุเซิร์ฟเวอร์ด้วย เช่น ./scripts/sync-db-to-server.sh user@10.198.200.135"; exit 1; }
+REMOTE_DIR="${REMOTE_DIR:-school}"
 DB_NAME="project_rm"
 XAMPP_BIN="/Applications/XAMPP/xamppfiles/bin"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

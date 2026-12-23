@@ -1,0 +1,25 @@
+name: Build check
+
+# ตรวจว่า backend + frontend ยัง build ผ่าน (ไม่ deploy)
+# deploy จริงทำโดย Jenkins บนเซิร์ฟเวอร์มหาลัย — ดึง main ไป build เองทุก ~5 นาที (ดู Jenkinsfile)
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  GOOGLE_CLIENT_ID: 227111588323-0a9ruof7fu0at9rbep25orkm31hh8m13.apps.googleusercontent.com
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build backend image
+        run: docker build -t school-backend ./projectrmb
+
+      - name: Build frontend image
+        run: docker build --build-arg VITE_GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID -t school-frontend ./Rm

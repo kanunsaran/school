@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # เปิดระบบบนเครื่องตัวเอง (localhost) ด้วยคำสั่งเดียว
 #
-#   ./scripts/dev.sh          ใช้ backend + ฐานข้อมูลของเว็บจริง (ค่าเริ่มต้น) — ข้อมูลตรงกับเว็บจริงทุกอย่าง
+#   ./scripts/dev.sh          ใช้ backend + ฐานข้อมูลของเว็บจริง (เซิร์ฟเวอร์มหาลัย) — ข้อมูลตรงกับเว็บจริงทุกอย่าง
 #                             เปิดแค่หน้าเว็บพอร์ต 5173 ไม่ต้องเปิด XAMPP / backend ในเครื่อง
+#                             ⚠️ เซิร์ฟเวอร์ใช้ IP ภายในมหาลัย ต้องต่อเน็ตมหาลัยอยู่ ไม่งั้นใช้ ./scripts/dev.sh local
+#                             เปลี่ยนที่อยู่ได้ด้วย RM_LIVE_URL=http://... ./scripts/dev.sh
 #   ./scripts/dev.sh local    ใช้ backend + ฐานข้อมูลในเครื่อง (XAMPP) — ไว้ทดลองแก้ backend โดยไม่กระทบเว็บจริง
 #   ./scripts/dev.sh status   ดูว่าแต่ละส่วนเปิดอยู่ไหม และตอนนี้ใช้ backend ตัวไหน
 #   ./scripts/dev.sh stop     ปิด backend และหน้าเว็บในเครื่อง
@@ -11,7 +13,7 @@
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 XAMPP="/Applications/XAMPP/xamppfiles"
-LIVE="http://178.128.58.65:5173"
+LIVE="${RM_LIVE_URL:-http://10.198.200.135:5173}"
 BACKEND_LOG=/tmp/rm-backend.log
 VITE_LOG=/tmp/rm-vite.log
 MODE_FILE=/tmp/rm-dev-mode
@@ -62,7 +64,7 @@ case "${1:-live}" in
     echo "==> 1/2 เช็กเซิร์ฟเวอร์จริง ($LIVE)"
     c=$(code_of "$LIVE/api/feed-posts")
     if [ "$c" = "200" ]; then echo "    เซิร์ฟเวอร์จริงปกติ"; else
-      echo "    เซิร์ฟเวอร์จริงตอบ $c (ไม่ใช่ 200) — เน็ตหลุดหรือเซิร์ฟเวอร์มีปัญหา"
+      echo "    เซิร์ฟเวอร์จริงตอบ $c (ไม่ใช่ 200) — ไม่ได้ต่อเน็ตมหาลัย / เน็ตหลุด / เซิร์ฟเวอร์มีปัญหา"
       echo "    ใช้ข้อมูลในเครื่องแทน: ./scripts/dev.sh local"; exit 1; fi
     echo "==> 2/2 หน้าเว็บ (พอร์ต 5173)"
     start_vite live

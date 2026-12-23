@@ -8,7 +8,7 @@
 ## 1. ภาพรวมระบบ (ตอบได้ในประโยคเดียว)
 
 **React (หน้าเว็บ) → เรียก API ด้วย axios → Express (backend, Node.js) → ฐานข้อมูล MariaDB/MySQL**
-ไฟล์ที่อัปโหลดเก็บในเซิร์ฟเวอร์ (`projectrmb/uploads/`) • ขึ้นเว็บจริงด้วย Docker + GitHub Actions
+ไฟล์ที่อัปโหลดเก็บในเซิร์ฟเวอร์ (`projectrmb/uploads/`) • ขึ้นเว็บจริงด้วย Docker + Jenkins บนเซิร์ฟเวอร์มหาลัย
 
 ```
 เบราว์เซอร์
@@ -29,7 +29,7 @@ backend Express  app.js → routes/xxx.routes.js → db.js (mysql2)     projectr
 | Backend | Node.js + Express 5, mysql2, JWT (jsonwebtoken), bcryptjs, multer (อัปโหลดไฟล์) | `projectrmb/` |
 | ฐานข้อมูล | MariaDB 10.4 (เหมือน XAMPP) ชื่อ `project_rm` | `db/init/project_rm.sql` |
 | AI ตรวจงาน | Qwen2.5 7B รันบนเครื่องเองด้วย Ollama (ไม่เรียก AI ภายนอก, ตั้ง `OLLAMA_MODEL`) + ตัวตรวจตามเกณฑ์ (ไม่ใช้ AI) | `projectrmb/routes/ai_review.routes.js` |
-| ขึ้นเว็บ | Docker Compose (db + backend + frontend/nginx) • push `main` → GitHub Actions deploy อัตโนมัติ | `docker-compose.yml`, `.github/workflows/deploy.yml` |
+| ขึ้นเว็บ | Docker Compose (db + backend + frontend/nginx) • push `main` → Jenkins (เซิร์ฟเวอร์มหาลัย) deploy อัตโนมัติ | `docker-compose.yml`, `Jenkinsfile`, `jenkins/` |
 
 ### การเข้าสู่ระบบ (คำถามยอดฮิต)
 1. หน้า `Login.jsx` ส่งอีเมล+รหัสผ่าน → `POST /auth/login` (หรือ `POST /auth/google` ถ้ากดปุ่ม Google)
@@ -205,7 +205,8 @@ backend Express  app.js → routes/xxx.routes.js → db.js (mysql2)     projectr
 | ไฟล์ | ทำอะไร |
 |---|---|
 | `docker-compose.yml` | รัน 4 บริการ: `db` (MariaDB), `phpmyadmin` (เฉพาะ localhost), `backend`, `frontend` (+ `caddy` HTTPS ถ้าเปิด) |
-| `.github/workflows/deploy.yml` | push `main` → build ทดสอบ → SSH เข้าเซิร์ฟเวอร์ → `git pull` → `docker compose build` → `up -d` |
+| `Jenkinsfile` | Jenkins บนเซิร์ฟเวอร์มหาลัยเช็ก GitHub ทุก 5 นาที → `git pull` → `docker compose build` → `up -d` → ตรวจว่า API ตอบ (ติดตั้ง Jenkins ดู `jenkins/`) |
+| `.github/workflows/build.yml` | ตรวจว่า backend + frontend build ผ่าน ทุกครั้งที่ push (ไม่ deploy) |
 | `Caddyfile` | HTTPS อัตโนมัติ (ถ้ามีโดเมน) |
 | `db/init/project_rm.sql` | ไฟล์ฐานข้อมูลตั้งต้น (import ตอนสร้าง db ครั้งแรก) |
 | `scripts/` | สคริปต์ช่วย: `riasec-xlsx-to-json.cjs` (Excel→riasec.json), `mytcas-*.mjs` (ดึงข้อมูล myTCAS), `riasec-*.test.mjs` (ทดสอบการคิดคะแนน), `sync-db-to-server.sh` (ส่งฐานข้อมูลขึ้นเซิร์ฟเวอร์ — **ทับข้อมูลบนเว็บจริง**) |
@@ -233,9 +234,9 @@ backend Express  app.js → routes/xxx.routes.js → db.js (mysql2)     projectr
 
 ### รันเอง / ขึ้นเว็บ
 - รันในเครื่อง (คำสั่งเดียว): `./scripts/dev.sh` → เปิด `http://localhost:5173/login`
-  - ค่าเริ่มต้น **ใช้ backend + ฐานข้อมูลของเว็บจริง**: vite proxy `/api` → `http://178.128.58.65:5173/api` (ตั้งใน `Rm/vite.config.js` ด้วย `VITE_PROXY_TARGET`) — ข้อมูลตรงกับเว็บจริง ไม่ต้องเปิด XAMPP/backend
+  - ค่าเริ่มต้น **ใช้ backend + ฐานข้อมูลของเว็บจริง**: vite proxy `/api` → `http://10.198.200.135:5173/api` เซิร์ฟเวอร์มหาลัย (ตั้งใน `Rm/vite.config.js` ด้วย `VITE_PROXY_TARGET`) — ข้อมูลตรงกับเว็บจริง ไม่ต้องเปิด XAMPP/backend • ต้องต่อเน็ตมหาลัย
   - `./scripts/dev.sh local` = ใช้ backend `node app.js` พอร์ต 3000 + MySQL ใน XAMPP บนเครื่อง
   - `./scripts/dev.sh status` ดูว่าเปิดอะไรอยู่/ใช้ backend ตัวไหน • `./scripts/dev.sh stop` ปิด • log `/tmp/rm-vite.log`, `/tmp/rm-backend.log`
   - วิธีแก้ปัญหาทีละอาการ: `docs/คำสั่งที่ต้องใช้.docx`
   - แบบเดิมทีละขั้น: เปิด MySQL ใน XAMPP → `cd projectrmb && npm run dev` → `cd Rm && npm run dev`
-- ขึ้นเว็บ: `git add …` → `git commit` → `git push origin main` → ดูสถานะที่ GitHub Actions (เขียว = ขึ้นแล้ว)
+- ขึ้นเว็บ: `git add …` → `git commit` → `git push origin main` → Jenkins บนเซิร์ฟเวอร์มหาลัย deploy เองใน ~5–15 นาที
