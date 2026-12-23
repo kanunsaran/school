@@ -28,8 +28,9 @@ services:
       PMA_HOST: db
       UPLOAD_LIMIT: 100M
     ports:
-      # localhost only; on the server use: ssh -L 8081:localhost:8081 root@<ip>
-      - "127.0.0.1:${PMA_PORT:-8081}:80"
+      # เปิดให้เข้าจากเครื่องอื่นในเครือข่ายได้ เช่น http://10.198.200.135:8081 (server มหาลัย) → ล็อกอินด้วย user/รหัสของ MySQL (service db)
+      # อยากให้เข้าได้เฉพาะในเครื่องตัวเอง: ตั้ง PMA_BIND=127.0.0.1 ใน .env
+      - "${PMA_BIND:-0.0.0.0}:${PMA_PORT:-8081}:80"
     depends_on:
       - db
 
